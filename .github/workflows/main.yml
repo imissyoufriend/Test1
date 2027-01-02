@@ -1,25 +1,29 @@
-name: Build APK
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
+name: Build Worklog Modern APK
+on: [push, workflow_dispatch]
 jobs:
-  build:
+  apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -o WorklogModern-v41-source.zip -x ".github/*"
+        with: { fetch-depth: 0 }
+      - name: Unzip latest project zip (any file name)
+        shell: bash
+        run: |
+          zip=$(find . -maxdepth 1 -type f -iname '*.zip' -print0 |
+            while IFS= read -r -d '' f; do
+              printf '%s\t%s\n' "$(git log -1 --format=%ct -- ":(literal)$f")" "$f"
+            done | sort -t $'\t' -k1,1n -k2,2V | tail -n 1 | cut -f2-)
+          if [ -z "$zip" ]; then echo "No zip found, using repo files"; exit 0; fi
+          echo "Using: $zip"
+          src=$(mktemp -d)
+          unzip -oq "$zip" -d "$src" || [ $? -eq 1 ]
+          proj=$(find "$src" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -printf '%d\t%h\n' | sort -n | head -n 1 | cut -f2-)
+          if [ -z "$proj" ]; then echo "::error::No settings.gradle inside $zip"; exit 1; fi
+          cp -a "$proj"/. .
       - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@v3
+        with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
+        with: { gradle-version: '8.7' }
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
-        with:
-          name: WorklogModern-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+        with: { name: WorklogModern-apk, path: app/build/outputs/apk/debug/*.apk }
